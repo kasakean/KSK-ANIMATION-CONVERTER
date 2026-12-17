@@ -904,6 +904,99 @@
     .toast-item.err {
       border-left-color: var(--accent-rose);
     }
+
+    /* Modal Pengaturan AI API Key & Banner Rekomendasi */
+    .ai-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: rgba(2, 6, 17, 0.76);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .ai-modal-backdrop.open {
+      display: flex;
+    }
+
+    .ai-modal {
+      width: 100%;
+      max-width: 470px;
+      background: var(--bg-panel);
+      border: 1px solid #2b354f;
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+    }
+
+    .ai-modal-header {
+      padding: 14px 16px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ai-modal-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 12px;
+    }
+
+    .ai-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .ai-field label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .ai-input {
+      width: 100%;
+      background: #0b1220;
+      color: var(--text-main);
+      border: 1px solid #29354d;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .ai-input:focus {
+      border-color: #8b5cf6;
+    }
+
+    .ai-modal-footer {
+      padding: 12px 16px;
+      background: var(--bg-header);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ai-rec-box {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(6, 182, 212, 0.08));
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #e2e8f0;
+    }
   </style>
 </head>
 <body>
@@ -925,6 +1018,10 @@
         <div id="aiPoseBadge" class="skel-pill" style="background:rgba(245,158,11,0.14);color:#fbbf24;border-color:rgba(245,158,11,0.35);">
           Memuat AI Pose...
         </div>
+        <button id="btnOpenAiSettings" type="button" class="btn btn-sm" style="background:rgba(139,92,246,0.14);border-color:rgba(139,92,246,0.4);color:#ddd6fe;" title="Atur AI API Key (Opsional) untuk Auto-Analisis Video">
+          <span>🔑 AI API Key</span>
+          <span id="aiKeyStatusDot" style="width:7px;height:7px;border-radius:50%;background:#64748b;display:inline-block;"></span>
+        </button>
         <div class="file-btn-wrap">
           <input id="ycdImportInput" type="file" accept=".ycd,.xml" class="file-btn-input" title="Impor animasi .YCD atau .YCD.XML (CodeWalker)" />
           <button id="btnHeaderImportYcd" type="button" class="btn btn-sm btn-cyan">Impor .YCD / .XML</button>
@@ -998,9 +1095,14 @@
             <span id="videoTimeLabel" class="font-mono" style="font-size:11px;color:var(--text-muted);">00.0s / 00.0s</span>
           </div>
 
-          <button id="btnExtractTo3D" type="button" class="btn btn-primary" disabled>
-            <span>Ekstrak Gerakan ke 3D</span>
-          </button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="btnAiAnalyzeVideo" type="button" class="btn" style="background:linear-gradient(135deg,rgba(139,92,246,0.22),rgba(6,182,212,0.18));border-color:rgba(167,139,250,0.45);color:#ede9fe;" disabled title="Analisis sample frame video dengan AI untuk menyetel Kehalusan, Kunci Lantai, Koreksi Biomekanik &amp; Tari Luwes otomatis">
+              <span>✨ AI Analisis Video</span>
+            </button>
+            <button id="btnExtractTo3D" type="button" class="btn btn-primary" disabled>
+              <span>Ekstrak Gerakan ke 3D</span>
+            </button>
+          </div>
         </div>
 
         <!-- Pengaturan Akurasi Pembacaan Tulangan Video -->
@@ -1040,6 +1142,7 @@
               </label>
             </div>
           </div>
+          <div id="aiAnalysisResultBox" class="ai-rec-box" style="display:none;"></div>
           <div style="font-size:11px;color:var(--text-dim);">
             Tips: Seluruh durasi video diekstrak sesuai FPS (30 FPS = 30 frame/detik, hingga 60 detik). Klik <strong>Hentikan &amp; Pakai Hasil</strong> kapan saja jika ingin mengambil sebagian klip.
           </div>
@@ -1306,6 +1409,62 @@
     </section>
   </main>
 
+  <!-- Modal Pengaturan AI API Key (BYOK) -->
+  <div id="aiSettingsModal" class="ai-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+    <div class="ai-modal">
+      <div class="ai-modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:15px;">🔑</span>
+          <div>
+            <div id="aiModalTitle" style="font-size:13px;font-weight:700;color:#f8fafc;">Pengaturan AI API Key (Opsional)</div>
+            <div style="font-size:11px;color:var(--text-muted);">Auto-Analisis Video untuk menyetel Kehalusan &amp; Biomekanik</div>
+          </div>
+        </div>
+        <button id="btnCloseAiSettings" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <div class="ai-modal-body">
+        <div class="ai-field">
+          <label for="selectAiProvider">Provider AI (Vision)</label>
+          <select id="selectAiProvider" class="select-dark">
+            <option value="gemini">Google Gemini (Direkomendasikan)</option>
+            <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
+            <option value="custom">Custom / OpenAI-Compatible (OpenRouter, Groq, dll)</option>
+          </select>
+        </div>
+        <div id="aiCustomBaseUrlWrap" class="ai-field" style="display:none;">
+          <label for="inputAiBaseUrl">Base URL (OpenAI-Compatible)</label>
+          <input id="inputAiBaseUrl" type="text" class="ai-input" placeholder="https://openrouter.ai/api/v1" />
+        </div>
+        <div class="ai-field">
+          <label for="inputAiModel">Nama Model</label>
+          <input id="inputAiModel" type="text" class="ai-input" placeholder="gemini-2.5-flash" />
+        </div>
+        <div class="ai-field">
+          <label for="inputAiApiKey">API Key</label>
+          <div style="display:flex;gap:6px;">
+            <input id="inputAiApiKey" type="password" class="ai-input" placeholder="Tempel API Key Anda di sini..." autocomplete="off" />
+            <button id="btnToggleAiKeyVis" type="button" class="btn btn-sm" title="Tampilkan / Sembunyikan API Key">👁</button>
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:7px;font-size:11px;color:var(--text-main);cursor:pointer;">
+          <input id="chkRememberAiKey" type="checkbox" checked style="accent-color:#8b5cf6;" />
+          <span>Simpan API Key di browser ini (<code>localStorage</code>)</span>
+        </label>
+        <div style="background:rgba(15,23,42,0.85);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font-size:11px;color:var(--text-muted);line-height:1.45;">
+          🔒 <strong>Privasi &amp; Keamanan:</strong> API Key hanya disimpan di browser Anda sendiri dan dikirim langsung ke endpoint AI pilihan Anda saat menekan <em>✨ AI Analisis Video</em>. Tanpa API Key, semua fitur konversi lokal tetap berjalan 100%.
+        </div>
+        <div id="aiTestStatusText" style="font-size:11px;color:var(--text-muted);display:none;"></div>
+      </div>
+      <div class="ai-modal-footer">
+        <div style="display:flex;gap:6px;">
+          <button id="btnClearAiKey" type="button" class="btn btn-sm" style="color:#fca5a5;border-color:rgba(244,63,94,0.35);">Hapus Key</button>
+          <button id="btnTestAiKey" type="button" class="btn btn-sm btn-cyan">Uji Koneksi</button>
+        </div>
+        <button id="btnSaveAiSettings" type="button" class="btn btn-sm btn-primary">Simpan Pengaturan</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastContainer" class="toast-container"></div>
 
   <script>
@@ -1478,6 +1637,15 @@
         groundLock: true,
         aiBiomech: true,
         danceFlow: true,
+        aiConfig: {
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+          baseUrl: "",
+          apiKey: "",
+          rememberKey: true
+        },
+        aiAnalyzing: false,
+        lastAiAnalysis: null,
         pedSlots: {
           head: { custom: false, fileName: "head_000_u.ydd", mesh: null, texture: null, flipUv: false, offset: [0, 0, 0], scale: 1.0 },
           hair: { custom: false, fileName: "Kosong (Opsional)", mesh: null, texture: null, flipUv: false, offset: [0, 0, 0], scale: 1.0 },
@@ -8469,6 +8637,8 @@ const YFT_128_BONES = [
           if (badge) badge.textContent = file.name;
           if (timeLbl) timeLbl.textContent = `Foto ${imgEl.naturalWidth}×${imgEl.naturalHeight}px`;
           if (btnExtract) btnExtract.disabled = false;
+          const btnAiAnalyze = document.getElementById("btnAiAnalyzeVideo");
+          if (btnAiAnalyze) btnAiAnalyze.disabled = false;
           extractImagePoseTo3D();
         };
         imgEl.src = currentImageObjUrl;
@@ -8518,6 +8688,8 @@ const YFT_128_BONES = [
           btnPlay.textContent = "▶ Putar Video";
         }
         if (btnExtract) btnExtract.disabled = false;
+        const btnAiAnalyze = document.getElementById("btnAiAnalyzeVideo");
+        if (btnAiAnalyze) btnAiAnalyze.disabled = false;
 
         video.onloadedmetadata = () => {
           const dur = isFinite(video.duration) ? video.duration.toFixed(1) : "0.0";
@@ -8992,9 +9164,396 @@ const YFT_128_BONES = [
             if (fmt === "ycd" || fmt === "both") await downloadYcdFile();
           });
         }
+
+        // Pengaturan AI API Key (BYOK) & Auto-Analisis Video
+        const btnOpenAi = document.getElementById("btnOpenAiSettings");
+        if (btnOpenAi) btnOpenAi.addEventListener("click", openAiSettingsModal);
+
+        const btnCloseAi = document.getElementById("btnCloseAiSettings");
+        if (btnCloseAi) btnCloseAi.addEventListener("click", closeAiSettingsModal);
+
+        const aiModal = document.getElementById("aiSettingsModal");
+        if (aiModal) {
+          aiModal.addEventListener("click", (e) => {
+            if (e.target === aiModal) closeAiSettingsModal();
+          });
+        }
+
+        const selAiProvider = document.getElementById("selectAiProvider");
+        if (selAiProvider) {
+          selAiProvider.addEventListener("change", () => {
+            const prov = selAiProvider.value;
+            const customWrap = document.getElementById("aiCustomBaseUrlWrap");
+            const modelIn = document.getElementById("inputAiModel");
+            if (customWrap) customWrap.style.display = prov === "custom" ? "flex" : "none";
+            if (modelIn) {
+              if (prov === "gemini" && (!modelIn.value || modelIn.value === "gpt-4o-mini")) modelIn.value = "gemini-2.5-flash";
+              else if (prov === "openai" && (!modelIn.value || modelIn.value.startsWith("gemini"))) modelIn.value = "gpt-4o-mini";
+            }
+          });
+        }
+
+        const btnToggleVis = document.getElementById("btnToggleAiKeyVis");
+        if (btnToggleVis) {
+          btnToggleVis.addEventListener("click", () => {
+            const inp = document.getElementById("inputAiApiKey");
+            if (inp) inp.type = inp.type === "password" ? "text" : "password";
+          });
+        }
+
+        const btnSaveAi = document.getElementById("btnSaveAiSettings");
+        if (btnSaveAi) {
+          btnSaveAi.addEventListener("click", () => {
+            saveAiSettingsFromModal();
+            closeAiSettingsModal();
+            showToast(state.aiConfig.apiKey ? "Pengaturan AI API Key disimpan." : "Pengaturan AI disimpan (tanpa API key).", "info");
+          });
+        }
+
+        const btnClearAi = document.getElementById("btnClearAiKey");
+        if (btnClearAi) {
+          btnClearAi.addEventListener("click", () => {
+            state.aiConfig.apiKey = "";
+            const inp = document.getElementById("inputAiApiKey");
+            if (inp) inp.value = "";
+            try { localStorage.removeItem("ksk_ai_config_v1"); } catch (_) {}
+            syncAiKeyStatusUI();
+            const statusEl = document.getElementById("aiTestStatusText");
+            if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#fbbf24"; statusEl.textContent = "API Key dihapus dari browser."; }
+            showToast("API Key dihapus.", "info");
+          });
+        }
+
+        const btnTestAi = document.getElementById("btnTestAiKey");
+        if (btnTestAi) btnTestAi.addEventListener("click", testAiConnection);
+
+        const btnAiAnalyze = document.getElementById("btnAiAnalyzeVideo");
+        if (btnAiAnalyze) btnAiAnalyze.addEventListener("click", runAiVideoAnalysis);
+      }
+
+      // =========================================================================
+      // AI BYOK (BRING YOUR OWN KEY) & AUTO-ANALISIS VIDEO
+      // =========================================================================
+      const AI_STORAGE_KEY = "ksk_ai_config_v1";
+
+      function syncAiKeyStatusUI() {
+        const dot = document.getElementById("aiKeyStatusDot");
+        const hasKey = Boolean(state.aiConfig.apiKey && state.aiConfig.apiKey.trim().length > 6);
+        if (dot) {
+          dot.style.background = hasKey ? "#10b981" : "#64748b";
+          dot.style.boxShadow = hasKey ? "0 0 8px rgba(16,185,129,0.75)" : "none";
+        }
+      }
+
+      function loadAiConfigFromStorage() {
+        try {
+          const raw = localStorage.getItem(AI_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              state.aiConfig.provider = parsed.provider || "gemini";
+              state.aiConfig.model = parsed.model || (state.aiConfig.provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash");
+              state.aiConfig.baseUrl = parsed.baseUrl || "";
+              state.aiConfig.apiKey = parsed.apiKey || "";
+              state.aiConfig.rememberKey = parsed.rememberKey !== false;
+            }
+          }
+        } catch (_) {}
+        syncAiKeyStatusUI();
+      }
+
+      function saveAiSettingsFromModal() {
+        const prov = document.getElementById("selectAiProvider")?.value || "gemini";
+        const model = (document.getElementById("inputAiModel")?.value || "").trim() || (prov === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash");
+        const baseUrl = (document.getElementById("inputAiBaseUrl")?.value || "").trim().replace(/\/+$/, "");
+        const apiKey = (document.getElementById("inputAiApiKey")?.value || "").trim();
+        const remember = document.getElementById("chkRememberAiKey")?.checked !== false;
+
+        state.aiConfig = { provider: prov, model, baseUrl, apiKey, rememberKey: remember };
+        syncAiKeyStatusUI();
+
+        try {
+          if (remember) {
+            localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state.aiConfig));
+          } else {
+            localStorage.removeItem(AI_STORAGE_KEY);
+          }
+        } catch (_) {}
+      }
+
+      function openAiSettingsModal() {
+        const modal = document.getElementById("aiSettingsModal");
+        if (!modal) return;
+        const selProv = document.getElementById("selectAiProvider");
+        const customWrap = document.getElementById("aiCustomBaseUrlWrap");
+        const inBase = document.getElementById("inputAiBaseUrl");
+        const inModel = document.getElementById("inputAiModel");
+        const inKey = document.getElementById("inputAiApiKey");
+        const chkRem = document.getElementById("chkRememberAiKey");
+        const statusEl = document.getElementById("aiTestStatusText");
+
+        if (selProv) selProv.value = state.aiConfig.provider || "gemini";
+        if (customWrap) customWrap.style.display = state.aiConfig.provider === "custom" ? "flex" : "none";
+        if (inBase) inBase.value = state.aiConfig.baseUrl || "";
+        if (inModel) inModel.value = state.aiConfig.model || "gemini-2.5-flash";
+        if (inKey) inKey.value = state.aiConfig.apiKey || "";
+        if (chkRem) chkRem.checked = state.aiConfig.rememberKey !== false;
+        if (statusEl) statusEl.style.display = "none";
+
+        modal.classList.add("open");
+      }
+
+      function closeAiSettingsModal() {
+        const modal = document.getElementById("aiSettingsModal");
+        if (modal) modal.classList.remove("open");
+      }
+
+      async function captureSampleFramesForAi(maxFrames = 4) {
+        const frames = [];
+        const drawScaled = (srcEl, w, h) => {
+          const maxDim = 512;
+          const scale = Math.min(1, maxDim / Math.max(w, h, 1));
+          const cw = Math.max(64, Math.round(w * scale));
+          const ch = Math.max(64, Math.round(h * scale));
+          const c = document.createElement("canvas");
+          c.width = cw;
+          c.height = ch;
+          const ctx = c.getContext("2d");
+          ctx.drawImage(srcEl, 0, 0, cw, ch);
+          const dataUrl = c.toDataURL("image/jpeg", 0.76);
+          return dataUrl.split(",")[1];
+        };
+
+        if (state.sourceMode === "image") {
+          const imgEl = document.getElementById("sourceImage");
+          if (!imgEl || !imgEl.complete || !imgEl.naturalWidth) {
+            throw new Error("Gambar belum siap dianalisis.");
+          }
+          frames.push(drawScaled(imgEl, imgEl.naturalWidth, imgEl.naturalHeight));
+          return frames;
+        }
+
+        const video = document.getElementById("sourceVideo");
+        if (!video || !isFinite(video.duration) || video.duration <= 0) {
+          throw new Error("Video belum dimuat atau durasi tidak terbaca.");
+        }
+        const prevTime = video.currentTime || 0;
+        const wasPaused = video.paused;
+        if (!wasPaused) video.pause();
+
+        const dur = Math.min(video.duration, 60);
+        const count = dur < 0.8 ? 1 : maxFrames;
+        for (let i = 0; i < count; i++) {
+          const frac = count === 1 ? 0.5 : (0.1 + 0.8 * (i / (count - 1)));
+          await seekVideoFrame(video, dur * frac);
+          frames.push(drawScaled(video, video.videoWidth || 640, video.videoHeight || 360));
+        }
+
+        await seekVideoFrame(video, prevTime);
+        return frames;
+      }
+
+      async function callVisionAiApi(framesB64, promptText) {
+        const { provider, model, baseUrl, apiKey } = state.aiConfig;
+        if (!apiKey) throw new Error("API Key belum diisi.");
+
+        if (provider === "gemini") {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const parts = framesB64.map((b64) => ({ inlineData: { mimeType: "image/jpeg", data: b64 } }));
+          parts.push({ text: promptText });
+
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts }],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: "application/json"
+              }
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data?.error?.message || `HTTP ${res.status}`);
+          }
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          if (!text) throw new Error("Respons kosong dari Gemini.");
+          return text;
+        }
+
+        const rootUrl = provider === "openai"
+          ? "https://api.openai.com/v1"
+          : (baseUrl || "https://api.openai.com/v1");
+        const content = [{ type: "text", text: promptText }];
+        for (const b64 of framesB64) {
+          content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${b64}` } });
+        }
+
+        const res = await fetch(`${rootUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: model || "gpt-4o-mini",
+            temperature: 0.2,
+            messages: [{ role: "user", content }]
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        }
+        const text = data?.choices?.[0]?.message?.content || "";
+        if (!text) throw new Error("Respons kosong dari provider AI.");
+        return text;
+      }
+
+      function parseAiJsonResponse(rawText) {
+        const cleaned = String(rawText || "")
+          .replace(/^```json\s*/i, "")
+          .replace(/^```\s*/i, "")
+          .replace(/```\s*$/i, "")
+          .trim();
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        if (firstBrace === -1 || lastBrace === -1) {
+          throw new Error("AI tidak mengembalikan format JSON yang valid.");
+        }
+        return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      }
+
+      function applyAiTuningRecommendation(rec) {
+        const quality = parseInt(rec.poseQuality, 10) === 1 ? 1 : 2;
+        const allowedSmooth = ["1.1", "1.8", "2.8"];
+        let smoothVal = String(rec.smoothLevel || "1.8");
+        if (!allowedSmooth.includes(smoothVal)) {
+          const num = parseFloat(smoothVal) || 1.8;
+          smoothVal = num < 1.45 ? "1.1" : (num > 2.3 ? "2.8" : "1.8");
+        }
+        const groundLock = Boolean(rec.groundLock);
+        const aiBiomech = rec.aiBiomech !== false;
+        const danceFlow = Boolean(rec.danceFlow);
+
+        state.poseModelComplexity = quality;
+        state.smoothSigma = parseFloat(smoothVal);
+        state.groundLock = groundLock;
+        state.aiBiomech = aiBiomech;
+        state.danceFlow = danceFlow;
+
+        const selQ = document.getElementById("selectPoseQuality");
+        const selS = document.getElementById("selectSmoothLevel");
+        const chkG = document.getElementById("chkGroundLock");
+        const chkB = document.getElementById("chkAiBiomech");
+        const chkD = document.getElementById("chkDanceFlow");
+
+        if (selQ) selQ.value = String(quality);
+        if (selS) selS.value = smoothVal;
+        if (chkG) chkG.checked = groundLock;
+        if (chkB) chkB.checked = aiBiomech;
+        if (chkD) chkD.checked = danceFlow;
+
+        if (state.poseDetector) {
+          try { state.poseDetector.setOptions({ modelComplexity: state.poseModelComplexity }); } catch (_) {}
+        }
+
+        if (state.unsmoothedFrames && state.unsmoothedFrames.length >= 2) {
+          state.videoFrames = smoothPoseFramesGaussian(state.unsmoothedFrames, state.smoothSigma);
+          applyFramePose(state.frameIndex, true);
+          regenerateXmlPreview();
+        }
+
+        const box = document.getElementById("aiAnalysisResultBox");
+        if (box) {
+          const smoothLabel = smoothVal === "1.1" ? "Normal (1.1)" : (smoothVal === "2.8" ? "Sangat Halus (2.8)" : "Halus (1.8)");
+          box.style.display = "block";
+          box.innerHTML =
+            `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">` +
+            `<strong style="color:#c4b5fd;">✨ Hasil AI: ${String(rec.motionType || "Gerakan Terdeteksi").replace(/</g, "&lt;")}</strong>` +
+            `<span style="color:#67e8f9;font-size:10px;">Otomatis diterapkan</span></div>` +
+            `<div style="color:#cbd5e1;margin-bottom:5px;">${String(rec.summary || "").replace(/</g, "&lt;")}</div>` +
+            `<div style="display:flex;flex-wrap:wrap;gap:6px;color:#94a3b8;font-size:10px;">` +
+            `<span>Model: <strong style="color:#f8fafc;">${quality === 2 ? "Heavy" : "Full"}</strong></span> • ` +
+            `<span>Kehalusan: <strong style="color:#f8fafc;">${smoothLabel}</strong></span> • ` +
+            `<span>Kunci Lantai: <strong style="color:#f8fafc;">${groundLock ? "Ya" : "Tidak"}</strong></span> • ` +
+            `<span>Biomekanik: <strong style="color:#f8fafc;">${aiBiomech ? "Ya" : "Tidak"}</strong></span> • ` +
+            `<span>Tari Luwes: <strong style="color:#f8fafc;">${danceFlow ? "Ya" : "Tidak"}</strong></span>` +
+            `</div>`;
+        }
+      }
+
+      async function testAiConnection() {
+        saveAiSettingsFromModal();
+        const statusEl = document.getElementById("aiTestStatusText");
+        if (!state.aiConfig.apiKey) {
+          if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#f87171"; statusEl.textContent = "Masukkan API Key terlebih dahulu."; }
+          return;
+        }
+        const btn = document.getElementById("btnTestAiKey");
+        if (btn) { btn.disabled = true; btn.textContent = "Menguji..."; }
+        if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#94a3b8"; statusEl.textContent = "Menghubungi provider AI..."; }
+
+        try {
+          const reply = await callVisionAiApi([], 'Balas tepat JSON {"ok": true, "msg": "Terhubung"}');
+          const parsed = parseAiJsonResponse(reply);
+          if (statusEl) {
+            statusEl.style.color = "#34d399";
+            statusEl.textContent = `✓ Berhasil terhubung (${state.aiConfig.provider} / ${state.aiConfig.model}). ${parsed.msg || ""}`;
+          }
+        } catch (err) {
+          if (statusEl) {
+            statusEl.style.color = "#f87171";
+            statusEl.textContent = `✕ Gagal: ${err.message}`;
+          }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = "Uji Koneksi"; }
+        }
+      }
+
+      async function runAiVideoAnalysis() {
+        if (state.aiAnalyzing) return;
+        if (!state.aiConfig.apiKey) {
+          showToast("Masukkan AI API Key terlebih dahulu (opsional).", "warn");
+          openAiSettingsModal();
+          return;
+        }
+        const btn = document.getElementById("btnAiAnalyzeVideo");
+        state.aiAnalyzing = true;
+        if (btn) { btn.disabled = true; btn.innerHTML = "<span>⏳ Menganalisis...</span>"; }
+
+        try {
+          const frames = await captureSampleFramesForAi(4);
+          const prompt = [
+            "Anda adalah ahli motion capture 3D untuk GTA V (MediaPipe Pose -> 49 Bone YCD).",
+            "Analisis beberapa frame video/foto ini dan rekomendasikan pengaturan pipeline terbaik dalam format JSON SAJA tanpa teks lain:",
+            "{",
+            '  "motionType": "jenis gerakan singkat dalam bahasa Indonesia (mis. Tari Cepat, Jalan Santai, Bela Diri, Pose Statis)",',
+            '  "summary": "1-2 kalimat alasan singkat bahasa Indonesia mengapa setting ini cocok",',
+            '  "poseQuality": 2, // 2 = Heavy (akurat 3D untuk gerakan kompleks/silang tangan/tari), 1 = Full (gerakan sederhana/cepat)',
+            '  "smoothLevel": "1.8", // pilih tepat salah satu: "1.1" (Normal, gerakan sangat cepat/patah), "1.8" (Halus, seimbang), "2.8" (Sangat Halus, gerakan pelan/pose)',
+            '  "groundLock": true, // true jika kaki menapak lantai/berdiri/jalan, false jika melompat/terbang/duduk di kursi',
+            '  "aiBiomech": true, // true untuk koreksi anatomi siku/bahu/crosshand',
+            '  "danceFlow": true // true untuk tari/gerakan ekspresif agar luwes, false untuk pose kaku/robotik/presisi olahraga',
+            "}"
+          ].join("\n");
+
+          const rawReply = await callVisionAiApi(frames, prompt);
+          const rec = parseAiJsonResponse(rawReply);
+          state.lastAiAnalysis = rec;
+          applyAiTuningRecommendation(rec);
+          showToast(`AI Analisis selesai: ${rec.motionType || "Pengaturan diterapkan"}. Klik Ekstrak Gerakan ke 3D untuk memproses ulang.`, "info");
+        } catch (err) {
+          showToast("Gagal AI Analisis: " + err.message, "err");
+        } finally {
+          state.aiAnalyzing = false;
+          if (btn) { btn.disabled = false; btn.innerHTML = "<span>✨ AI Analisis Video</span>"; }
+        }
       }
 
       document.addEventListener("DOMContentLoaded", () => {
+        try { loadAiConfigFromStorage(); } catch (_) {}
         try { renderPedSlotsUI(); } catch (_) {}
         try { syncPedAdjustSlidersUI(); } catch (_) {}
         try { renderBoneTable(); } catch (_) {}
