@@ -4288,7 +4288,7 @@
        * 3) Koreksi siku saat tangan di depan: jika pergelangan di depan dada namun siku terbaca di belakang punggung, tarik siku ke depan/samping luar.
        * 4) Anti-flip lutut ke depan: memastikan lipatan lutut tetap ke belakang secara anatomis.
        */
-      function improveMotionBiomechanics(W, imgArr) {
+      function improveMotionBiomechanics(W, imgArr, videoAspect = 16 / 9) {
         if (!W || !W.length) return { fixedCount: 0 };
         const n = W.length;
         let fixedCount = 0;
@@ -4554,6 +4554,76 @@
             prevCa = safeNormalize(V3(W[i][iAnk]).sub(V3(W[i][iKnee])), vCa);
           }
         });
+
+        // 4) Inferensi Kedalaman dari Pemendekan 2D (Foreshortening):
+        // Jika jarak antar sendi di video 2D memendek dibanding panjang maksimalnya (L2D_max),
+        // maka tulang tersebut sedang mengarah ke DEPAN (+Z) atau BELAKANG (-Z) kamera.
+        if (imgArr && imgArr.length === n && n >= 3) {
+          const torso2D = new Float64Array(n);
+          for (let i = 0; i < n; i++) {
+            const im = imgArr[i];
+            if (!im || im.length < 33) continue;
+            const shMx = (im[11].x + im[12].x) * 0.5;
+            const shMy = (im[11].y + im[12].y) * 0.5;
+            const hpMx = (im[23].x + im[24].x) * 0.5;
+            const hpMy = (im[23].y + im[24].y) * 0.5;
+            torso2D[i] = Math.hypot((shMx - hpMx) * videoAspect, shMy - hpMy);
+          }
+
+          const foreshortSegs = [
+            { p: 11, c: 13, len3D: 0.28, deps: [15, 17, 19, 21], defSign: 1 },
+            { p: 13, c: 15, len3D: 0.25, deps: [17, 19, 21],     defSign: 1 },
+            { p: 12, c: 14, len3D: 0.28, deps: [16, 18, 20, 22], defSign: 1 },
+            { p: 14, c: 16, len3D: 0.25, deps: [18, 20, 22],     defSign: 1 },
+            { p: 23, c: 25, len3D: 0.42, deps: [27, 29, 31],     defSign: 1 },
+            { p: 25, c: 27, len3D: 0.41, deps: [29, 31],         defSign: -1 },
+            { p: 24, c: 26, len3D: 0.42, deps: [28, 30, 32],     defSign: 1 },
+            { p: 26, c: 28, len3D: 0.41, deps: [30, 32],         defSign: -1 }
+          ];
+
+          foreshortSegs.forEach(seg => {
+            const normLens = new Float64Array(n);
+            const validVals = [];
+            for (let i = 0; i < n; i++) {
+              const im = imgArr[i];
+              if (!im || torso2D[i] < 0.05) continue;
+              const vp = im[seg.p]?.visibility ?? 1;
+              const vc = im[seg.c]?.visibility ?? 1;
+              if (vp < 0.42 || vc < 0.42) continue;
+              const d2 = Math.hypot((im[seg.c].x - im[seg.p].x) * videoAspect, im[seg.c].y - im[seg.p].y);
+              const nl = d2 / torso2D[i];
+              if (nl > 0.05 && nl < 2.2) {
+                normLens[i] = nl;
+                validVals.push(nl);
+              }
+            }
+            if (validVals.length < 3) return;
+            validVals.sort((a, b) => a - b);
+            const l2dMax = validVals[Math.min(validVals.length - 1, Math.floor(validVals.length * 0.90))];
+            if (l2dMax < 0.12) return;
+
+            let prevSign = seg.defSign;
+            for (let i = 0; i < n; i++) {
+              const b = basis[i];
+              if (!b || !normLens[i] || !W[i]) continue;
+              const ratio = THREE.MathUtils.clamp(normLens[i] / l2dMax, 0.10, 1.0);
+              if (ratio >= 0.88) continue;
+
+              const neededZ = seg.len3D * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+              const curVec = V3(W[i][seg.c]).sub(V3(W[i][seg.p]));
+              const curZ = curVec.dot(b.fwd);
+              const sgn = Math.abs(curZ) > 0.035 ? (curZ >= 0 ? 1 : -1) : prevSign;
+              prevSign = sgn;
+
+              if (Math.abs(curZ) < neededZ * 0.88) {
+                const targetZ = sgn * neededZ;
+                const delta = (targetZ - curZ) * 0.65;
+                applyFwdDelta(W[i], [seg.c, ...seg.deps], b.fwd, delta);
+                fixedCount++;
+              }
+            }
+          });
+        }
         return { fixedCount };
       }
 
@@ -5084,7 +5154,7 @@
               if (state.aiBiomech) {
                 progText.textContent = "AI mengoreksi kelogisan gerak (biomekanik, anti-360° & batas sendi manusia)...";
                 await new Promise(r => setTimeout(r, 20));
-                const bioRes = improveMotionBiomechanics(worldM, imgR);
+                const bioRes = improveMotionBiomechanics(worldM, imgR, videoAspect);
                 if (bioRes && bioRes.fixedCount > 0) {
                   showToast(`AI Koreksi Gerak: ${bioRes.fixedCount} anomali sendi / anti-360° diperbaiki menjadi gerak manusia alami.`, "info");
                 }
