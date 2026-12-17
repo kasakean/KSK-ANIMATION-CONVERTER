@@ -2969,7 +2969,7 @@
         tracker.prevChestFwd.copy(chestFwd);
         tracker.prevPelvisFwd.copy(pelvisFwd);
 
-        // Hitung arah kepala & hadap wajah dari gabungan mata + telinga + hidung
+        // Hitung arah kepala & hadap wajah dari gabungan mata + telinga + hidung (dengan batas anggukan alami)
         let headSide = chestLeft.clone();
         if (vis[2] > 0.45 && vis[5] > 0.45) {
           headSide = safeNormalize(new THREE.Vector3().subVectors(pts[2], pts[5]), chestLeft);
@@ -2985,9 +2985,23 @@
           const f = new THREE.Vector3().subVectors(frontRef, earMid);
           if (f.lengthSq() > 0.0004) headFwd = safeNormalize(f, chestFwd);
         }
+        // Saat menoleh ke samping, gunakan vektor tegak lurus mata agar kepala tidak mendongak palsu
+        const sideTurn = Math.abs(headSide.dot(chestFwd));
+        if (sideTurn > 0.25) {
+          const yawFwd = safeNormalize(new THREE.Vector3().crossVectors(headSide, torsoUp), headFwd);
+          if (yawFwd.dot(chestFwd) < -0.25) yawFwd.negate();
+          headFwd = safeNormalize(headFwd.clone().lerp(yawFwd, smoothstep(0.25, 0.70, sideTurn) * 0.75), chestFwd);
+        }
+        // Batasi anggukan atas/bawah kepala terhadap torso (±22°) agar tidak mendongak ke langit
+        const headPitch = headFwd.dot(torsoUp);
+        const clampedPitch = THREE.MathUtils.clamp(headPitch, -0.36, 0.36);
+        if (Math.abs(headPitch - clampedPitch) > 1e-4) {
+          const horizFwd = safeNormalize(headFwd.clone().addScaledVector(torsoUp, -headPitch), chestFwd);
+          headFwd = safeNormalize(horizFwd.multiplyScalar(Math.sqrt(Math.max(0.05, 1 - clampedPitch * clampedPitch))).addScaledVector(torsoUp, clampedPitch), chestFwd);
+        }
         let headUp = new THREE.Vector3().crossVectors(headFwd, headSide);
-        if (headUp.lengthSq() < 0.01 || headUp.dot(torsoUp) < 0.25) headUp = torsoUp.clone();
-        else headUp.normalize();
+        if (headUp.lengthSq() < 0.01 || headUp.dot(torsoUp) < 0.35) headUp = torsoUp.clone();
+        else headUp = safeNormalize(headUp.normalize().lerp(torsoUp, 0.25), torsoUp);
         const headLeft = safeNormalize(new THREE.Vector3().crossVectors(headUp, headFwd), chestLeft);
         headUp = safeNormalize(new THREE.Vector3().crossVectors(headFwd, headLeft), torsoUp);
 
@@ -7455,10 +7469,24 @@ const YFT_128_BONES = [
           }
 
           const foreB = makeGtaBasisXZ(foreX, upB.Z, defB.Z);
-          const handX = handDirArr ? safeNormalize(threeArrToGtaVec(handDirArr), foreX) : foreX;
-          const handB = thumbAxisArr
-            ? makeGtaBasisXY(handX, safeNormalize(threeArrToGtaVec(thumbAxisArr), foreB.Y), foreB.Y)
-            : makeGtaBasisXZ(handX, foreB.Z, upB.Z);
+          let handX = handDirArr ? safeNormalize(threeArrToGtaVec(handDirArr), foreX) : foreX;
+          if (handX.dot(foreX) < 0.42) {
+            handX = safeNormalize(foreX.clone().multiplyScalar(0.65).addScaledVector(handX, 0.35), foreX);
+          }
+          let handB;
+          if (thumbAxisArr) {
+            const refHandB = makeGtaBasisXY(handX, foreB.Y, foreB.Z);
+            const rawThumb = safeNormalize(threeArrToGtaVec(thumbAxisArr), refHandB.Y);
+            const tgtY = safeNormalize(rawThumb.clone().addScaledVector(handX, -rawThumb.dot(handX)), refHandB.Y);
+            const cosW = Math.max(-1, Math.min(1, refHandB.Y.dot(tgtY)));
+            const sinW = handX.dot(new THREE.Vector3().crossVectors(refHandB.Y, tgtY));
+            const rawW = Math.atan2(sinW, cosW);
+            const clampedW = Math.max(-1.35, Math.min(1.35, rawW));
+            const safeY = refHandB.Y.clone().applyAxisAngle(handX, clampedW).normalize();
+            handB = makeGtaBasisXY(handX, safeY, refHandB.Y);
+          } else {
+            handB = makeGtaBasisXZ(handX, foreB.Z, upB.Z);
+          }
 
           wq[upId]   = upB.q;
           wq[foreId] = foreB.q;
