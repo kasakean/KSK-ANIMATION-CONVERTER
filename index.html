@@ -7419,10 +7419,24 @@ const YFT_128_BONES = [
         wq[10706] = makeGtaBasisXY(rClavX, chestFwd, torsoUp).q;
 
         // Lengan (Kiri & Kanan): +X sepanjang tulang, +Y sisi dalam siku/ibu jari, +Z = upX x foreX (engsel siku!)
-        const solveArm = (upId, foreId, handId, pSh, pEl, pWr, handDirArr, thumbAxisArr) => {
+        const solveArm = (upId, foreId, handId, sideSign, pSh, pEl, pWr, handDirArr, thumbAxisArr) => {
           const upX   = safeNormalize(pEl.clone().sub(pSh), new THREE.Vector3(0, 0, -1));
           const foreX = safeNormalize(pWr.clone().sub(pEl), upX);
-          const defB  = makeGtaBasisXY(upX, chestFwd, torsoUp);
+
+          // Transportasi paralel dari pose istirahat lengan agar tidak kena gimbal-flip saat lengan mengarah ke depan
+          const chestOut = sideSign > 0 ? chestLeft : chestRight;
+          const restArmDir = safeNormalize(
+            chestOut.clone().multiplyScalar(0.28).addScaledVector(torsoUp, -0.96),
+            torsoUp.clone().negate()
+          );
+          const qSwing = new THREE.Quaternion();
+          if (restArmDir.dot(upX) > -0.995) {
+            qSwing.setFromUnitVectors(restArmDir, upX);
+          } else {
+            qSwing.setFromAxisAngle(chestFwd, Math.PI);
+          }
+          const defY = chestFwd.clone().applyQuaternion(qSwing);
+          const defB = makeGtaBasisXY(upX, defY, chestFwd);
 
           const bendCross = new THREE.Vector3().crossVectors(upX, foreX);
           const sinBend = bendCross.length();
@@ -7430,11 +7444,11 @@ const YFT_128_BONES = [
           let upB = defB;
           if (w > 0.001) {
             const bendZ = safeNormalize(bendCross, defB.Z);
-            // SLERP halus di sekitar sumbu lengan atas (upX) dengan batas puntiran agar bahu tidak melintir
+            // SLERP halus di sekitar sumbu lengan atas (upX) dengan batas puntiran agar bahu/jaket tidak melintir
             const cosA = Math.max(-1, Math.min(1, defB.Z.dot(bendZ)));
             const sinA = upX.dot(new THREE.Vector3().crossVectors(defB.Z, bendZ));
             const rawAng = Math.atan2(sinA, cosA);
-            const ang = Math.max(-1.2, Math.min(1.2, rawAng));
+            const ang = Math.max(-1.15, Math.min(1.15, rawAng));
             const alignW = Math.max(0, cosA * 0.5 + 0.5);
             const blendedZ = defB.Z.clone().applyAxisAngle(upX, ang * w * alignW).normalize();
             upB = makeGtaBasisXZ(upX, blendedZ, defB.Z);
@@ -7450,8 +7464,8 @@ const YFT_128_BONES = [
           wq[foreId] = foreB.q;
           wq[handId] = handB.q;
         };
-        solveArm(45509, 61163, 18905, pLSh, pLEl, pLWr, pm._lHandDir, pm._lThumbAxis);
-        solveArm(40269, 28252, 57005, pRSh, pREl, pRWr, pm._rHandDir, pm._rThumbAxis);
+        solveArm(45509, 61163, 18905,  1, pLSh, pLEl, pLWr, pm._lHandDir, pm._lThumbAxis);
+        solveArm(40269, 28252, 57005, -1, pRSh, pREl, pRWr, pm._rHandDir, pm._rThumbAxis);
 
         // Konversi ke quaternion lokal relatif terhadap induk GTA V resmi: q_local = inv(q_parent_world) * q_world
         const localById = {};
