@@ -1061,7 +1061,7 @@
         </div>
 
         <div id="videoDropZone" class="stage-box">
-          <video id="sourceVideo" class="source-video" playsinline muted loop preload="metadata"></video>
+          <video id="sourceVideo" class="source-video" playsinline loop preload="metadata"></video>
           <img id="sourceImage" class="source-video" alt="Referensi Pose Gambar" />
           <canvas id="poseCanvas" class="pose-canvas"></canvas>
           <div id="videoPoseConfBadge" class="hud-tl" style="display:none;font-size:10px;padding:4px 8px;color:#34d399;">
@@ -1092,6 +1092,7 @@
         <div class="panel-footer">
           <div style="display:flex;align-items:center;gap:8px;">
             <button id="btnVideoPlayToggle" type="button" class="btn" disabled>▶ Putar Video</button>
+            <button id="btnVideoMuteToggle" type="button" class="btn btn-sm" title="Bisukan / Nyalakan Suara Video" style="padding:6px 8px;">🔊</button>
             <span id="videoTimeLabel" class="font-mono" style="font-size:11px;color:var(--text-muted);">00.0s / 00.0s</span>
           </div>
 
@@ -1635,6 +1636,7 @@
         handsReady: false,
         poseModelComplexity: 2,
         mirrorVideo: false,
+        videoMuted: false,
         groundLock: true,
         aiBiomech: true,
         danceFlow: true,
@@ -3546,8 +3548,12 @@
           const ov = state.videoOverlays[state.frameIndex];
           drawMediaPipeOverlay2D(ov.pose2D, ov.hands2D, ov.meta);
           const video = document.getElementById("sourceVideo");
-          if (video && video.src && video.classList.contains("active") && video.paused && Number.isFinite(ov.time)) {
-            if (forceSyncVideo || (!video.seeking && Math.abs(video.currentTime - ov.time) > 0.09)) {
+          if (video && video.src && video.classList.contains("active") && Number.isFinite(ov.time)) {
+            if (video.paused) {
+              if (forceSyncVideo || (!video.seeking && Math.abs(video.currentTime - ov.time) > 0.09)) {
+                try { video.currentTime = ov.time; } catch (_) {}
+              }
+            } else if (state.frameIndex === 0 && Math.abs(video.currentTime - ov.time) > 0.35) {
               try { video.currentTime = ov.time; } catch (_) {}
             }
           }
@@ -5091,6 +5097,12 @@
             state.lastFrameTime = 0;
             updatePlay3DButtonLabel();
             applyFramePose(0, true);
+            if (video && video.src && video.classList.contains("active")) {
+              try { video.currentTime = overlays[0]?.time || 0; } catch (_) {}
+              video.muted = Boolean(state.videoMuted);
+              video.play().catch(() => {});
+              if (btnVidPlay) btnVidPlay.textContent = "⏸ Jeda Video";
+            }
             regenerateXmlPreview();
             const missed = raw.length - detectedCount;
             showToast(`Berhasil membaca ${smoothed.length} frame tulangan 3D (${(smoothed.length / state.fps).toFixed(1)} detik)${missed > 0 ? ` — ${missed} frame tak terdeteksi diisi interpolasi` : ""}.`, "info");
@@ -8793,12 +8805,24 @@ const YFT_128_BONES = [
             const video = document.getElementById("sourceVideo");
             if (!video || !video.src) return;
             if (video.paused) {
+              video.muted = Boolean(state.videoMuted);
               video.play().catch(() => {});
               btnVidPlay.textContent = "⏸ Jeda Video";
             } else {
               video.pause();
               btnVidPlay.textContent = "▶ Putar Video";
             }
+          });
+        }
+
+        const btnVidMute = document.getElementById("btnVideoMuteToggle");
+        if (btnVidMute) {
+          btnVidMute.addEventListener("click", () => {
+            state.videoMuted = !state.videoMuted;
+            const video = document.getElementById("sourceVideo");
+            if (video) video.muted = state.videoMuted;
+            btnVidMute.textContent = state.videoMuted ? "🔇" : "🔊";
+            showToast(state.videoMuted ? "Suara video dibisukan." : "Suara video dinyalakan.", "info");
           });
         }
 
@@ -8884,12 +8908,31 @@ const YFT_128_BONES = [
         }
 
         // Kontrol 3D: Play/Pause & Scrubber
+        const syncVideoWith3DPlay = (shouldPlay) => {
+          const video = document.getElementById("sourceVideo");
+          const btnVidPlay = document.getElementById("btnVideoPlayToggle");
+          if (!video || !video.src || !video.classList.contains("active")) return;
+          if (shouldPlay && state.videoFrames && state.videoFrames.length > 0) {
+            const ovTime = state.videoOverlays?.[state.frameIndex]?.time;
+            if (Number.isFinite(ovTime) && Math.abs(video.currentTime - ovTime) > 0.15) {
+              try { video.currentTime = ovTime; } catch (_) {}
+            }
+            video.muted = Boolean(state.videoMuted);
+            video.play().catch(() => {});
+            if (btnVidPlay) btnVidPlay.textContent = "⏸ Jeda Video";
+          } else if (!shouldPlay && !video.paused) {
+            video.pause();
+            if (btnVidPlay) btnVidPlay.textContent = "▶ Putar Video";
+          }
+        };
+
         const btnAnimPlay = document.getElementById("btnAnimPlayToggle");
         if (btnAnimPlay) {
           btnAnimPlay.addEventListener("click", () => {
             state.isPlaying3D = !state.isPlaying3D;
             state.lastFrameTime = 0;
             updatePlay3DButtonLabel();
+            syncVideoWith3DPlay(state.isPlaying3D);
           });
         }
 
@@ -8898,6 +8941,7 @@ const YFT_128_BONES = [
           scrubber.addEventListener("input", (e) => {
             state.isPlaying3D = false;
             updatePlay3DButtonLabel();
+            syncVideoWith3DPlay(false);
             resetEditSlidersUI();
             applyFramePose(parseInt(e.target.value, 10) || 0, true);
           });
@@ -8906,6 +8950,7 @@ const YFT_128_BONES = [
         const stepFrame = (delta) => {
           state.isPlaying3D = false;
           updatePlay3DButtonLabel();
+          syncVideoWith3DPlay(false);
           resetEditSlidersUI();
           applyFramePose(state.frameIndex + delta, true);
         };
