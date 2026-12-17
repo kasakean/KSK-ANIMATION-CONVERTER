@@ -2842,6 +2842,75 @@
             a[0] /= al; a[1] /= al; a[2] /= al;
           });
         }
+        enforceConsistentBoneLengthsTrack(frames);
+      }
+
+      const KS_FK_BONE_CHAINS = [
+        ["pelvis", "spine0"],
+        ["spine0", "spine2"],
+        ["spine2", "spine3"],
+        ["spine3", "neck1"],
+        ["neck1", "head"],
+        ["spine3", "lClavicle"],
+        ["lClavicle", "lShoulder"],
+        ["lShoulder", "lElbow"],
+        ["lElbow", "lWrist"],
+        ["spine3", "rClavicle"],
+        ["rClavicle", "rShoulder"],
+        ["rShoulder", "rElbow"],
+        ["rElbow", "rWrist"],
+        ["pelvis", "lHip"],
+        ["lHip", "lKnee"],
+        ["lKnee", "lAnkle"],
+        ["pelvis", "rHip"],
+        ["rHip", "rKnee"],
+        ["rKnee", "rAnkle"]
+      ];
+
+      function measureBoneLengths(refFrame) {
+        if (!refFrame) return null;
+        const lengths = {};
+        for (const [pKey, cKey] of KS_FK_BONE_CHAINS) {
+          const p = refFrame[pKey], c = refFrame[cKey];
+          if (!p || !c) continue;
+          const d = Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]);
+          if (d > 1e-5) lengths[cKey] = d;
+        }
+        return lengths;
+      }
+
+      /** Rekonstruksi posisi sendi berbasis rotasi murni (Forward Kinematics) agar jarak antar tulang 100% konsisten. */
+      function enforceConsistentBoneLengths(frame, lengths) {
+        if (!frame || !lengths) return frame;
+        const orig = {};
+        for (const [pKey, cKey] of KS_FK_BONE_CHAINS) {
+          if (frame[pKey] && !orig[pKey]) orig[pKey] = frame[pKey].slice();
+          if (frame[cKey] && !orig[cKey]) orig[cKey] = frame[cKey].slice();
+        }
+        for (const [pKey, cKey] of KS_FK_BONE_CHAINS) {
+          const pNew = frame[pKey], pOld = orig[pKey], cOld = orig[cKey];
+          const len = lengths[cKey];
+          if (!pNew || !pOld || !cOld || !len) continue;
+          const dx = cOld[0] - pOld[0];
+          const dy = cOld[1] - pOld[1];
+          const dz = cOld[2] - pOld[2];
+          const d = Math.hypot(dx, dy, dz);
+          if (d > 1e-6) {
+            const s = len / d;
+            frame[cKey] = [pNew[0] + dx * s, pNew[1] + dy * s, pNew[2] + dz * s];
+          }
+        }
+        return frame;
+      }
+
+      function enforceConsistentBoneLengthsTrack(frames) {
+        if (!frames || frames.length < 1) return frames;
+        const lengths = measureBoneLengths(frames[0]);
+        if (!lengths) return frames;
+        for (let i = 0; i < frames.length; i++) {
+          enforceConsistentBoneLengths(frames[i], lengths);
+        }
+        return frames;
       }
 
       function pushOutCapsule(pt, segA, segB, radius, preferredFwd, depthSign = 0) {
@@ -4065,7 +4134,7 @@
         const palmKeys = new Set(["lHandDir", "rHandDir", "lThumbAxis", "rThumbAxis"]);
         const limbKeys = new Set(["lWrist", "rWrist", "lElbow", "rElbow", "headLeft", "headFwd", "headUp"]);
 
-        return frames.map((f, i) => {
+        const outFrames = frames.map((f, i) => {
           const o = {};
           Object.keys(f).forEach(key => {
             const v = f[key];
@@ -4095,6 +4164,7 @@
           });
           return o;
         });
+        return enforceConsistentBoneLengthsTrack(outFrames);
       }
 
       /** Haluskan quaternion lokal & root dengan unwrapping hemisfer berurutan, anti-lonjakan >36°, dan Gaussian kecil. */
@@ -4714,7 +4784,8 @@
             o[key] = va;
           }
         }
-        return o;
+        const lengths = measureBoneLengths(a);
+        return lengths ? enforceConsistentBoneLengths(o, lengths) : o;
       }
       function return_copy(dst, src) { for (let i = 0; i < src.length; i++) dst[i] = src[i]; }
 
